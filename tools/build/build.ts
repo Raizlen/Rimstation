@@ -201,6 +201,7 @@ export const BehaviorTreeCompilerTarget = new Juke.Target({
     'code/__DEFINES/**/*.dm',
     'modular_skyrat/**/*.bt.json',
     'modular_zubbers/**/*.bt.json', // BUBBER EDIT ADD
+    'modular_rimstation/**/*.bt.json', // RIMSTATION EDIT ADDITION
     'tools/build_bt.py',
   ],
   outputs: () => {
@@ -237,6 +238,7 @@ export const DmTarget = new Juke.Target({
     'interface/**',
     'modular_skyrat/**', ///SKYRAT EDIT ADDITION - Making the CBT work
     'modular_zubbers/**', ///BUBBER EDIT ADDITION - Making the CBT work
+    'modular_rimstation/**', ///RIMSTATION EDIT ADDITION - Making the CBT work
     'sound/**',
     'tgui/public/tgui.html',
     `${DME_NAME}.dme`,

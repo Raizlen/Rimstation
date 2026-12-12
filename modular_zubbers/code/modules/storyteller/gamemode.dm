@@ -621,22 +621,62 @@ SUBSYSTEM_DEF(gamemode)
 		if(SSshuttle.emergency.is_hijacked())
 			SSticker.news_report = SHUTTLE_HIJACK
 
+/**
+ * Returns the live event control the storyteller actually schedules from.
+ *
+ * SSevents keeps its own instances of the same types, so anything that mutates an event for this round
+ * (station traits, config overrides) has to resolve through here or it will edit an instance nobody reads.
+ */
+/datum/controller/subsystem/gamemode/proc/get_event_control(event_type)
+	RETURN_TYPE(/datum/round_event_control)
+	for(var/datum/round_event_control/iterated_event as anything in control)
+		if(iterated_event.type == event_type)
+			return iterated_event
+	return null
+
+/**
+ * Resolves the event control that anything mutating this round's events should touch.
+ *
+ * Prefers the storyteller pool, since that is what actually schedules. Falls back to SSevents for
+ * controls the storyteller dropped, so callers keep the legacy instance rather than a null.
+ */
+/proc/get_active_event_control(event_type)
+	RETURN_TYPE(/datum/round_event_control)
+	var/datum/round_event_control/active = SSgamemode.get_event_control(event_type)
+	if(active)
+		return active
+	return locate(event_type) in SSevents.control
+
 /// Loads json event config values from events.txt
 /datum/controller/subsystem/gamemode/proc/load_event_config_vars()
 	var/json_file = file("[global.config.directory]/events.json")
 	if(!fexists(json_file))
 		return
-	var/list/decoded = json_decode(file2text(json_file))
+	var/decoded = json_decode(file2text(json_file))
+	apply_event_config(decoded)
+
+/// Applies event overrides decoded from events.json to the active storyteller controls.
+/datum/controller/subsystem/gamemode/proc/apply_event_config(decoded)
+	if(!islist(decoded))
+		log_config("Storyteller event config must decode to a list, got [decoded].")
+		return
+
 	for(var/event_text_path in decoded)
 		var/event_path = text2path(event_text_path)
-		var/datum/round_event_control/event
-		for(var/datum/round_event_control/iterated_event as anything in control)
-			if(iterated_event.type == event_path)
-				event = iterated_event
-				break
-		if(!event)
+		if(!ispath(event_path, /datum/round_event_control))
+			log_config("Unknown storyteller event config path: [event_text_path].")
 			continue
-		var/list/var_list = decoded[event_text_path]
+
+		var/datum/round_event_control/event = get_event_control(event_path)
+		if(!event)
+			log_config("Storyteller event config path is not in the active control pool: [event_text_path].")
+			continue
+
+		var/var_list = decoded[event_text_path]
+		if(!islist(var_list))
+			log_config("Storyteller event config for [event_text_path] must be a list, got [var_list].")
+			continue
+
 		for(var/variable in var_list)
 			var/value = var_list[variable]
 			switch(variable)
@@ -659,6 +699,8 @@ SUBSYSTEM_DEF(gamemode)
 					if(!isnull(value))
 						value = text2path(value)
 					event.shared_occurence_type = value
+				else
+					log_config("Unknown storyteller event config variable '[variable]' for [event_text_path].")
 
 /// Loads config values from game_options.txt
 /datum/controller/subsystem/gamemode/proc/load_config_vars()
@@ -690,26 +732,39 @@ SUBSYSTEM_DEF(gamemode)
 	to_chat(world, vote_font(fieldset_block("Storyteller Vote", "[finalized_message]", "boxed_message purple_box")))
 	return choices
 
-/datum/controller/subsystem/gamemode/proc/storyteller_vote_result(winner_name)
-	/// Find the winner
-	voted_storyteller = winner_name
-	if(storyteller)
-		return
+/**
+ * Turns a vote result into a storyteller type that set_storyteller() will accept.
+ *
+ * A configured DEFAULT_STORYTELLER outranks the vote, because that entry exists to override it.
+ * Anything unusable - no winner, an unknown name, a bad config path - resolves to the default storyteller
+ * rather than leaving a bare name string that would crash set_storyteller() later.
+ */
+/datum/controller/subsystem/gamemode/proc/resolve_storyteller_choice(winner_name)
+	var/configured_default = CONFIG_GET(string/default_storyteller)
+	if(configured_default)
+		var/configured_type = text2path(configured_default)
+		if(storytellers[configured_type])
+			return configured_type
+		log_config("Configured DEFAULT_STORYTELLER '[configured_default]' is not a valid storyteller type, using the vote result instead.")
+
 	for(var/storyteller_type in storytellers)
 		var/datum/storyteller/storyboy = storytellers[storyteller_type]
 		if(storyboy.name == winner_name)
-			voted_storyteller = storyteller_type
-			break
+			return storyteller_type
+
+	return /datum/storyteller/default
+
+/datum/controller/subsystem/gamemode/proc/storyteller_vote_result(winner_name)
+	/// Find the winner. init_storyteller() is what refuses to overwrite an admin-set storyteller, not this.
+	voted_storyteller = resolve_storyteller_choice(winner_name)
 
 /datum/controller/subsystem/gamemode/proc/init_storyteller()
 	if(storyteller) // If this is true, then an admin bussed one, don't overwrite it
 		log_dynamic("Roundstart storyteller has been set by admins to [storyteller.name], the vote was not considered.")
 		return
-	var/datum/storyteller/storyteller_pick
-	if(!voted_storyteller)
-		storyteller_pick = pick(storytellers)
-		log_dynamic("Roundstart picked storyteller [storyteller_pick.name] randomly due to no vote result.")
-		voted_storyteller = storyteller_pick
+	if(!storytellers[voted_storyteller])
+		voted_storyteller = resolve_storyteller_choice(null)
+		log_dynamic("Roundstart resolved storyteller [voted_storyteller] because the vote produced no usable result.")
 
 	set_storyteller(voted_storyteller)
 	if(vote_datum)

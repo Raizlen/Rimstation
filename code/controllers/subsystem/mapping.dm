@@ -1,9 +1,12 @@
+#define INIT_ANNOUNCE(X) to_chat(world, span_boldannounce("[X]"), MESSAGE_TYPE_DEBUG); log_world(X)
+
 SUBSYSTEM_DEF(mapping)
 	name = "Mapping"
 	dependencies = list(
 		/datum/controller/subsystem/job,
 		/datum/controller/subsystem/processing/station,
 		/datum/controller/subsystem/processing/reagents,
+		/datum/controller/subsystem/campaign, // RIMSTATION EDIT ADDITION - loadWorld() asks it which checkpoint to load.
 	)
 	runlevels = ALL
 
@@ -93,6 +96,8 @@ SUBSYSTEM_DEF(mapping)
 
 	/// list of lazy templates that have been loaded
 	var/list/loaded_lazy_templates
+	/// Z-levels restored from persistence during this world load.
+	var/list/persistent_loaded_z_levels = list()
 
 /datum/controller/subsystem/mapping/PreInit()
 	..()
@@ -131,28 +136,56 @@ SUBSYSTEM_DEF(mapping)
 	require_area_resort()
 	process_teleport_locs() //Sets up the wizard teleport locations
 	preloadTemplates()
+	var/list/FailedZs = list()
 
 #ifndef SKIP_SPACE_LEVELS
-	// Create space ruin levels
-	while (space_levels_so_far < current_map.space_ruin_levels)
-		add_new_zlevel("Ruin Area [space_levels_so_far+1]", ZTRAITS_SPACE)
-		++space_levels_so_far
+	var/list/persistent_save_z_levels = CONFIG_GET(keyed_list/persistent_save_z_levels)
 
-	// Create empty space levels
-	while (space_levels_so_far < current_map.space_empty_levels + current_map.space_ruin_levels)
-		empty_space = add_new_zlevel("Empty Area [space_levels_so_far+1]", list(ZTRAIT_LINKAGE = CROSSLINKED))
-		++space_levels_so_far
+	if(CONFIG_GET(flag/persistent_save_enabled) && persistent_save_z_levels[ZTRAIT_SPACE_RUINS] && SSworld_save.map_configs_cache?[ZTRAIT_SPACE_RUINS])
+		for(var/datum/map_config/persistent_map in SSworld_save.map_configs_cache[ZTRAIT_SPACE_RUINS])
+			if(IS_PERSISTENT_MAP_LOADED(persistent_map.map_file))
+				continue
 
-	if(current_map.wilderness_levels)
-		var/list/FailedZs = list()
+			INIT_ANNOUNCE("Loading persistent z-level [persistent_map.map_name]...")
+			LoadGroup(FailedZs, persistent_map.map_name, persistent_map.map_path, persistent_map.map_file, persistent_map.traits, null, height_autosetup = persistent_map.height_autosetup, persistent_load = TRUE)
+	else
+		while (space_levels_so_far < current_map.space_ruin_levels)
+			add_new_zlevel("Ruin Area [space_levels_so_far+1]", ZTRAITS_SPACE)
+			++space_levels_so_far
 
+	if(CONFIG_GET(flag/persistent_save_enabled) && persistent_save_z_levels[ZTRAIT_SPACE_EMPTY] && SSworld_save.map_configs_cache?[ZTRAIT_SPACE_EMPTY])
+		for(var/datum/map_config/persistent_map in SSworld_save.map_configs_cache[ZTRAIT_SPACE_EMPTY])
+			if(IS_PERSISTENT_MAP_LOADED(persistent_map.map_file))
+				continue
+
+			INIT_ANNOUNCE("Loading persistent z-level [persistent_map.map_name]...")
+			LoadGroup(FailedZs, persistent_map.map_name, persistent_map.map_path, persistent_map.map_file, persistent_map.traits, null, height_autosetup = persistent_map.height_autosetup, persistent_load = TRUE)
+	else
+		while (space_levels_so_far < current_map.space_empty_levels + current_map.space_ruin_levels)
+			empty_space = add_new_zlevel("Empty Area [space_levels_so_far+1]", list(ZTRAIT_LINKAGE = CROSSLINKED, ZTRAIT_SPACE_EMPTY = TRUE))
+			++space_levels_so_far
+
+	if(CONFIG_GET(flag/persistent_save_enabled) && persistent_save_z_levels[ZTRAIT_ICE_RUINS] && SSworld_save.map_configs_cache?[ZTRAIT_ICE_RUINS])
+		for(var/datum/map_config/persistent_map in SSworld_save.map_configs_cache[ZTRAIT_ICE_RUINS])
+			if(IS_PERSISTENT_MAP_LOADED(persistent_map.map_file))
+				continue
+
+			INIT_ANNOUNCE("Loading persistent z-level [persistent_map.map_name]...")
+			LoadGroup(FailedZs, persistent_map.map_name, persistent_map.map_path, persistent_map.map_file, persistent_map.traits, null, height_autosetup = persistent_map.height_autosetup, persistent_load = TRUE)
+	else if(current_map.wilderness_levels)
 		LoadGroup(FailedZs, "Wilderness Area", current_map.wilderness_directory, current_map.wilderness_maps_to_spawn, default_traits = current_map.wilderness_z_traits, height_autosetup = FALSE)
 
 		if(LAZYLEN(FailedZs))
 			CRASH("Ice wilds failed to load!")
 
-	// Pick a random away mission.
-	if(CONFIG_GET(flag/roundstart_away))
+	if(CONFIG_GET(flag/persistent_save_enabled) && persistent_save_z_levels[ZTRAIT_AWAY] && SSworld_save.map_configs_cache?[ZTRAIT_AWAY])
+		for(var/datum/map_config/persistent_map in SSworld_save.map_configs_cache[ZTRAIT_AWAY])
+			if(IS_PERSISTENT_MAP_LOADED(persistent_map.map_file))
+				continue
+
+			INIT_ANNOUNCE("Loading persistent z-level [persistent_map.map_name]...")
+			LoadGroup(FailedZs, persistent_map.map_name, persistent_map.map_path, persistent_map.map_file, persistent_map.traits, null, height_autosetup = persistent_map.height_autosetup, persistent_load = TRUE)
+	else if(CONFIG_GET(flag/roundstart_away))
 		createRandomZlevel(prob(CONFIG_GET(number/config_gateway_chance)))
 
 	else if (SSmapping.current_map.load_all_away_missions) // we're likely in a local testing environment, so punch it.
@@ -177,6 +210,14 @@ SUBSYSTEM_DEF(mapping)
 	generate_station_area_list()
 	initialize_reserved_level(base_transit.z_value)
 	calculate_default_z_level_gravities()
+
+	if(LAZYLEN(FailedZs))
+		var/msg = "RED ALERT! The following map files failed to load: [FailedZs[1]]"
+		if(FailedZs.len > 1)
+			for(var/I in 2 to FailedZs.len)
+				msg += ", [FailedZs[I]]"
+		msg += ". Yell at your server host!"
+		INIT_ANNOUNCE(msg)
 
 	return SS_INIT_SUCCESS
 
@@ -258,21 +299,21 @@ SUBSYSTEM_DEF(mapping)
  */
 /datum/controller/subsystem/mapping/proc/setup_ruins()
 	// Generate mining ruins
-	var/list/lava_ruins = levels_by_trait(ZTRAIT_LAVA_RUINS)
+	var/list/lava_ruins = filter_out_persistent_loaded_z_levels(levels_by_trait(ZTRAIT_LAVA_RUINS))
 	if (lava_ruins.len)
 		seedRuins(lava_ruins, CONFIG_GET(number/lavaland_budget), list(/area/lavaland/surface/outdoors/unexplored), themed_ruins[ZTRAIT_LAVA_RUINS], clear_below = TRUE, mineral_budget = 15, mineral_budget_update = OREGEN_PRESET_LAVALAND, ruins_type = ZTRAIT_LAVA_RUINS)
 
-	var/list/ice_ruins = levels_by_trait(ZTRAIT_ICE_RUINS)
+	var/list/ice_ruins = filter_out_persistent_loaded_z_levels(levels_by_trait(ZTRAIT_ICE_RUINS))
 	if (ice_ruins.len)
 		// needs to be whitelisted for underground too so place_below ruins work
 		seedRuins(ice_ruins, CONFIG_GET(number/icemoon_budget), list(/area/icemoon/surface/outdoors/unexplored, /area/icemoon/underground/unexplored), themed_ruins[ZTRAIT_ICE_RUINS], clear_below = TRUE, mineral_budget = 4, mineral_budget_update = OREGEN_PRESET_TRIPLE_Z, ruins_type = ZTRAIT_ICE_RUINS)
 
-	var/list/ice_ruins_underground = levels_by_trait(ZTRAIT_ICE_RUINS_UNDERGROUND)
+	var/list/ice_ruins_underground = filter_out_persistent_loaded_z_levels(levels_by_trait(ZTRAIT_ICE_RUINS_UNDERGROUND))
 	if (ice_ruins_underground.len)
 		seedRuins(ice_ruins_underground, CONFIG_GET(number/icemoon_budget), list(/area/icemoon/underground/unexplored), themed_ruins[ZTRAIT_ICE_RUINS_UNDERGROUND], clear_below = TRUE, mineral_budget = 21, ruins_type = ZTRAIT_ICE_RUINS_UNDERGROUND)
 
 	// Generate deep space ruins
-	var/list/space_ruins = levels_by_trait(ZTRAIT_SPACE_RUINS)
+	var/list/space_ruins = filter_out_persistent_loaded_z_levels(levels_by_trait(ZTRAIT_SPACE_RUINS))
 	if (space_ruins.len)
 		// Create a proportional budget by multiplying the amount of space ruin levels in the current map over the default amount
 		var/proportional_budget = round(CONFIG_GET(number/space_budget) * (space_ruins.len / DEFAULT_SPACE_RUIN_LEVELS))
@@ -302,15 +343,15 @@ SUBSYSTEM_DEF(mapping)
 /// It is important that this happens AFTER generating mineral walls and such, since we rely on them for river logic
 /datum/controller/subsystem/mapping/proc/setup_rivers()
 	// Generate mining ruins
-	var/list/lava_ruins = levels_by_trait(ZTRAIT_LAVA_RUINS)
+	var/list/lava_ruins = filter_out_persistent_loaded_z_levels(levels_by_trait(ZTRAIT_LAVA_RUINS))
 	for (var/lava_z in lava_ruins)
 		spawn_rivers(lava_z, 3, /turf/open/lava/smooth/lava_land_surface, /area/lavaland/surface/outdoors/unexplored) // +1 from the mapped in waypoint
 
-	var/list/ice_ruins = levels_by_trait(ZTRAIT_ICE_RUINS)
+	var/list/ice_ruins = filter_out_persistent_loaded_z_levels(levels_by_trait(ZTRAIT_ICE_RUINS))
 	for (var/ice_z in ice_ruins)
 		spawn_rivers(ice_z, 6, /turf/open/lava/plasma/ice_moon, /area/icemoon/surface/outdoors/unexplored/rivers)
 
-	var/list/ice_ruins_underground = levels_by_trait(ZTRAIT_ICE_RUINS_UNDERGROUND)
+	var/list/ice_ruins_underground = filter_out_persistent_loaded_z_levels(levels_by_trait(ZTRAIT_ICE_RUINS_UNDERGROUND))
 	for (var/ice_z in ice_ruins_underground)
 		spawn_rivers(ice_z, 4, level_trait(ice_z, ZTRAIT_BASETURF), /area/icemoon/underground/unexplored/rivers)
 
@@ -398,9 +439,9 @@ Used by the AI doomsday and the self-destruct nuke.
 	z_list = SSmapping.z_list
 	multiz_levels = SSmapping.multiz_levels
 	loaded_lazy_templates = SSmapping.loaded_lazy_templates
+	persistent_loaded_z_levels = SSmapping.persistent_loaded_z_levels
 
-#define INIT_ANNOUNCE(X) to_chat(world, span_boldannounce("[X]"), MESSAGE_TYPE_DEBUG); log_world(X)
-/datum/controller/subsystem/mapping/proc/LoadGroup(list/errorList, name, path, files, list/traits, list/default_traits, silent = FALSE, height_autosetup = TRUE)
+/datum/controller/subsystem/mapping/proc/LoadGroup(list/errorList, name, path, files, list/traits, list/default_traits, silent = FALSE, height_autosetup = TRUE, persistent_load = FALSE)
 	. = list()
 	var/start_time = REALTIMEOFDAY
 
@@ -449,6 +490,10 @@ Used by the AI doomsday and the self-destruct nuke.
 
 	SSautomapper.preload_templates_from_toml(files) // SKYRAT EDIT ADDITION - We need to load our templates AFTER the Z level exists, otherwise, there is no z level to preload.
 	SSautomapper.gen_turf_blacklists(files) // SKYRAT EDIT ADDITION - We use blacklisted turfs to carve out places for our templates.
+	// RIMSTATION EDIT ADDITION START - persistence needs to know a restored map is being loaded.
+	var/was_persistent_map_load_in_progress = SSatoms.persistent_map_load_in_progress
+	SSatoms.persistent_map_load_in_progress = (was_persistent_map_load_in_progress || persistent_load)
+	// RIMSTATION EDIT ADDITION END
 
 	// load the maps
 	for (var/P in parsed_maps)
@@ -464,21 +509,81 @@ Used by the AI doomsday and the self-destruct nuke.
 	if(!LAZYLEN(errorList))
 		SSautomapper.load_templates_from_cache(files)
 	// SKYRAT EDIT ADDITION END
+	SSatoms.persistent_map_load_in_progress = was_persistent_map_load_in_progress
+	if(persistent_load && !LAZYLEN(errorList))
+		register_persistent_loaded_z_levels(start_z, total_z)
 	if(!silent)
 		add_startup_message("Loaded [name] in [(REALTIMEOFDAY - start_time)/10]s!") //SKYRAT EDIT CHANGE
+
+	if(CONFIG_GET(flag/persistent_save_enabled) && SSworld_save.map_configs_cache)
+		for(var/dmm_file in files)
+			SSworld_save.map_configs_cache[PERSISTENT_LOADED_Z_LEVELS][dmm_file] = TRUE
+
 	return parsed_maps
+
+/datum/controller/subsystem/mapping/proc/register_persistent_loaded_z_levels(start_z, total_z)
+	if(start_z <= 0 || total_z <= 0)
+		return
+
+	// RIMSTATION EDIT START:
+	// ORG: persistent_loaded_z_levels[z] = TRUE
+	for(var/z in start_z to (start_z + total_z - 1))
+		persistent_loaded_z_levels |= z
+
+/datum/controller/subsystem/mapping/proc/is_persistent_loaded_z_level(z)
+	// ORG: return !!persistent_loaded_z_levels?[z]
+	return (z in persistent_loaded_z_levels)
+	// RIMSTATION EDIT END
+
+/// Returns a copy of the z-level list with persistence-restored levels removed so
+/// procedural map generation does not overwrite maps we just loaded from disk.
+/datum/controller/subsystem/mapping/proc/filter_out_persistent_loaded_z_levels(list/z_levels)
+	if(!islist(z_levels))
+		return list()
+
+	if(!persistent_loaded_z_levels.len)
+		return z_levels.Copy()
+
+	var/list/filtered_z_levels = list()
+	for(var/z in z_levels)
+		if(is_persistent_loaded_z_level(z))
+			continue
+		filtered_z_levels += z
+
+	return filtered_z_levels
 
 /datum/controller/subsystem/mapping/proc/loadWorld()
 	//if any of these fail, something has gone horribly, HORRIBLY, wrong
 	var/list/FailedZs = list()
+	var/list/persistent_save_z_levels = CONFIG_GET(keyed_list/persistent_save_z_levels)
+
+	// RIMSTATION EDIT START - ORG: always cache_z_levels_map_configs() with no argument.
+	// Scanning takes the newest loadable save on disk, which for a campaign means a closed generation's town
+	// can be picked up after the generation that owned it was lost. A campaign names its own checkpoint, and
+	// naming nothing means it intends to generate a new world rather than settle for an older one.
+	if(SScampaign.is_campaign_active())
+		var/campaign_checkpoint_directory = SScampaign.select_checkpoint_for_boot()
+		if(campaign_checkpoint_directory)
+			SSworld_save.cache_z_levels_map_configs(campaign_checkpoint_directory)
+	else if(CONFIG_GET(flag/persistent_save_enabled))
+		SSworld_save.cache_z_levels_map_configs()
+	// RIMSTATION EDIT END
 
 	// ensure we have space_level datums for compiled-in maps
 	InitializeDefaultZLevels()
 
 	// load the station
 	station_start = world.maxz + 1
-	INIT_ANNOUNCE("Loading [current_map.map_name]...")
-	LoadGroup(FailedZs, "Station", current_map.map_path, current_map.map_file, current_map.traits, ZTRAITS_STATION, height_autosetup = current_map.height_autosetup)
+	if(CONFIG_GET(flag/persistent_save_enabled) && persistent_save_z_levels[ZTRAIT_STATION] && SSworld_save.map_configs_cache?[ZTRAIT_STATION])
+		for(var/datum/map_config/persistent_map in SSworld_save.map_configs_cache[ZTRAIT_STATION])
+			if(IS_PERSISTENT_MAP_LOADED(persistent_map.map_file))
+				continue
+
+			INIT_ANNOUNCE("Loading persistent z-level [persistent_map.map_name]...")
+			LoadGroup(FailedZs, persistent_map.map_name, persistent_map.map_path, persistent_map.map_file, persistent_map.traits, null, height_autosetup = persistent_map.height_autosetup, persistent_load = TRUE)
+	else
+		INIT_ANNOUNCE("Loading [current_map.map_name]...")
+		LoadGroup(FailedZs, "Station", current_map.map_path, current_map.map_file, current_map.traits, ZTRAITS_STATION, height_autosetup = current_map.height_autosetup)
 
 	if(SSdbcore.Connect())
 		var/datum/db_query/query_round_map_name = SSdbcore.NewQuery({"
@@ -489,10 +594,18 @@ Used by the AI doomsday and the self-destruct nuke.
 
 #ifndef SKIP_LAVALAND
 
-	if(current_map.minetype == MINETYPE_LAVALAND)
-		LoadGroup(FailedZs, "Lavaland", "map_files/Mining", "Lavaland.dmm", default_traits = ZTRAITS_LAVALAND)
-	else if (!isnull(current_map.minetype) && current_map.minetype != MINETYPE_NONE && current_map.minetype != MINETYPE_ICE)
-		INIT_ANNOUNCE("WARNING: An unknown minetype '[current_map.minetype]' was set! This is being ignored! Update the maploader code!")
+	if(CONFIG_GET(flag/persistent_save_enabled) && persistent_save_z_levels[ZTRAIT_MINING] && SSworld_save.map_configs_cache?[ZTRAIT_MINING])
+		for(var/datum/map_config/persistent_map in SSworld_save.map_configs_cache[ZTRAIT_MINING])
+			if(IS_PERSISTENT_MAP_LOADED(persistent_map.map_file))
+				continue
+
+			INIT_ANNOUNCE("Loading persistent z-level [persistent_map.map_name]...")
+			LoadGroup(FailedZs, persistent_map.map_name, persistent_map.map_path, persistent_map.map_file, persistent_map.traits, null, height_autosetup = persistent_map.height_autosetup, persistent_load = TRUE)
+	else
+		if(current_map.minetype == MINETYPE_LAVALAND)
+			LoadGroup(FailedZs, "Lavaland", "map_files/Mining", "Lavaland.dmm", default_traits = ZTRAITS_LAVALAND)
+		else if (!isnull(current_map.minetype) && current_map.minetype != MINETYPE_NONE && current_map.minetype != MINETYPE_ICE)
+			INIT_ANNOUNCE("WARNING: An unknown minetype '[current_map.minetype]' was set! This is being ignored! Update the maploader code!")
 #endif
 
 	if(LAZYLEN(FailedZs)) //but seriously, unless the server's filesystem is messed up this will never happen

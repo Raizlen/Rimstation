@@ -69,10 +69,19 @@
 /// Add points to all tracks while respecting the multipliers.
 /datum/storyteller/proc/add_points(delta_time)
 	var/datum/controller/subsystem/gamemode/mode = SSgamemode
+	var/player_pop = mode.get_correct_popcount()
 	for(var/track in mode.event_track_points)
-		var/point_gain = delta_time
+		var/point_gain = get_track_point_gain(track, delta_time, player_pop)
 		mode.event_track_points[track] += point_gain
 		mode.last_point_gains[track] = point_gain
+
+/// Calculates the final point gain for one track and storyteller tick.
+/datum/storyteller/proc/get_track_point_gain(track, delta_time, player_pop)
+	var/datum/controller/subsystem/gamemode/mode = SSgamemode
+	var/base_gain = max(0, EVENT_POINT_GAINED_PER_SECOND * delta_time)
+	var/track_multiplier = max(0, mode.point_gain_multipliers[track])
+	var/global_multiplier = max(0, mode.event_frequency_multiplier)
+	return max(0, base_gain * track_multiplier * global_multiplier * mode.get_population_frequency_multiplier(track, player_pop))
 
 /**
  * Goes through every track of the gamemode and checks if it passes a threshold to buy an event, if does, buys one.
@@ -91,6 +100,9 @@
 /// Find and buy a valid event from a track.
 /datum/storyteller/proc/find_and_buy_event_from_track(track)
 	. = FALSE
+	// RIMSTATION EDIT ADDITION - Do not start new events while a campaign checkpoint is being written.
+	if(!SScampaign.can_mutate_world())
+		return FALSE
 	var/datum/round_event_control/picked_event
 	if(SSgamemode.forced_next_events[track]) //Forced event by admin
 		/// Dont check any prerequisites, it has been forced by an admin
@@ -110,7 +122,7 @@
 		for(var/datum/round_event_control/event as anything in SSgamemode.event_pools[track])
 			if(isnull(event))
 				continue
-			if(event.can_spawn_event(player_pop))
+			if(event.can_spawn_storyteller_event(player_pop))
 				valid_events[event] = event.calculated_weight
 				if(event.roundstart)
 					log_dynamic("[event] added to roundstart event pool with calculated weight [event.calculated_weight] and tags [english_list(event.tags)].")
@@ -163,6 +175,8 @@
 		if(occurences)
 			///If the event has occured already, apply a penalty multiplier based on amount of occurences
 			weight_total -= event.reoccurence_penalty_multiplier * weight_total * (1 - (event_repetition_multiplier ** occurences))
+		// RIMSTATION EDIT ADDITION - a running campaign bends the weight by what the colony has been through.
+		weight_total *= event.get_campaign_weight_multiplier()
 		/// Write it
 		event.calculated_weight = round(weight_total, 1)
 

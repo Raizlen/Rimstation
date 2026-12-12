@@ -138,9 +138,12 @@
 			"description" = node.description
 		)
 
-		if (LAZYLEN(node.research_costs))
+		// RIMSTATION EDIT: ORG - read node.research_costs directly. The price shown must be the price charged,
+		// and get_price() is what the purchase actually uses. See rdconsole.dm for the same fix.
+		var/list/displayed_costs = node.get_price(stored_research)
+		if (LAZYLEN(displayed_costs))
 			node_data["costs"] = list()
-			for (var/point_type, point_amount in node.research_costs)
+			for (var/point_type, point_amount in displayed_costs)
 				node_data["costs"]["[compress_id(point_type)]"] = point_amount
 		if (LAZYLEN(node.prerequisite_nodes))
 			node_data["prerequisite_nodes"] = list()

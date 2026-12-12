@@ -107,7 +107,9 @@ SUBSYSTEM_DEF(weather)
 		if(isnull(holder))
 			holder = new()
 			holder.plane = new_object.plane
-			holders_by_plane[new_object.plane] = new_object
+			// RIMSTATION EDIT - ORG: = new_object. Storing the weather object left the holder orphaned and
+			// kept a ref to something /datum/weather/particle/Destroy() qdels, which hard deletes.
+			holders_by_plane[new_object.plane] = holder
 
 		holder.vis_contents += new_object
 

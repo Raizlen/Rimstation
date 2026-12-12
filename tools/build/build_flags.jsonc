@@ -52,6 +52,8 @@
 					"label": "Minimal Runtime Station. Only works with minimal CentCom.",
 					"requires": ["MINIMAL_CENTCOM", "SKIP_LAVALAND", "SKIP_SPACE_LEVELS"],
 				},
+				// RIMSTATION EDIT ADDITION
+				{ "value": "rimstation_colony", "label": "Rimstation Colony" },
 			],
 		},
 		{

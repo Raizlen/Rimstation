@@ -14,11 +14,12 @@
 	var/datum/picture/picture
 	var/scribble //Scribble on the back.
 
-/obj/item/photo/grind_results()
-	return LAZYACCESS(custom_materials, /datum/material/hauntium) ? list(/datum/reagent/hauntium = 20) : list(/datum/reagent/iodine = 4)
-
+/*
 /obj/item/photo/get_save_vars()
 	return ..() - NAMEOF(src, icon)
+*/
+/obj/item/photo/grind_results()
+	return LAZYACCESS(custom_materials, /datum/material/hauntium) ? list(/datum/reagent/hauntium = 20) : list(/datum/reagent/iodine = 4)
 
 /obj/item/photo/Initialize(mapload, datum/picture/P, datum_name = TRUE, datum_desc = TRUE, override_name = TRUE)
 	set_picture(P, datum_name, datum_desc, override_name)

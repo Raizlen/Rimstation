@@ -757,21 +757,22 @@ GLOBAL_LIST_INIT(meta_gas_info, meta_gas_list()) //see ATMOSPHERICS/gas_types.dm
 	garbage_collect()
 
 /// Convert a gas mixture to a string (ie. "o2=22;n2=82;TEMP=180")
-/// Rounds all temperature and gases to 0.01 and skips any gases less than that amount
+/// Rounds all temperature and gases to 0.1 and skips any gases less than that amount
 /datum/gas_mixture/proc/to_string()
 	var/list/cached_moles = moles
-	var/rounded_temp = round(temperature, 0.01)
+	var/rounded_temp = round(temperature, 0.1) // RIMSTATION EDIT - ORG: 0.01. Coarser, so saved atmos strings stay short.
 
 	var/list/atmos_contents = list()
 	var/temperature_str = "TEMP=[num2text(rounded_temp)]"
 
-	if(!length(cached_moles) || total_moles() < 0.01)
+	// RIMSTATION EDIT - every 0.01 below is ORG, kept at 0.1 to match the temperature rounding above.
+	if(!length(cached_moles) || total_moles() < 0.1)
 		return temperature_str
 
 	var/list/cached_gas_id = GAS_META[META_GAS_ID]
 	for(var/gas_id, gas_moles in cached_moles)
-		gas_moles = round(gas_moles, 0.01)
-		if(gas_moles >= 0.01)
+		gas_moles = round(gas_moles, 0.1)
+		if(gas_moles >= 0.1)
 			atmos_contents += "[cached_gas_id[gas_id]]=[num2text(gas_moles)]"
 
 	atmos_contents += temperature_str

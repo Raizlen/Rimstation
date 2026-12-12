@@ -88,19 +88,64 @@
  * * filename - Name of the config file for the map we want to load. The .json file extension is added during the proc, so do not specify filenames with the extension.
  * * directory - Name of the directory containing our .json - Must be in MAP_DIRECTORY_WHITELIST. We default this to MAP_DIRECTORY_MAPS as it will likely be the most common usecase. If no filename is set, we ignore this.
  * * error_if_missing - Bool that says whether failing to load the config for the map will be logged in log_world or not as it's passed to LoadConfig().
+ * * persistence_save - Bool that indicates this config came from a persistence autosave.
  *
  * Returns the config for the map to load.
  */
-/proc/load_map_config(filename = null, directory = null, error_if_missing = TRUE)
+// RIMSTATION EDIT ADDITION START - Nesting-aware map directory whitelist.
+/// Strips any trailing slashes so "_maps/persistence/" and "_maps/persistence" compare equal.
+/proc/trim_trailing_slashes(text)
+	while(length(text) && copytext(text, -1) == "/")
+		text = copytext(text, 1, -1)
+	return text
+
+/**
+ * TRUE when `directory` is a whitelisted map root, or a save folder inside the persistence root.
+ *
+ * Whitelisted roots match exactly. Callers that want a file in a subfolder of `_maps` or `data` pass that
+ * subfolder as part of the *filename*, which is why nesting is not allowed generally - permitting it would
+ * turn "data" into a licence to read any directory under it.
+ *
+ * Persistence is the one exception: its saves live in timestamped subdirectories of MAP_PERSISTENT_DIRECTORY
+ * and are named at runtime, so they cannot be expressed as a filename against a fixed root.
+ *
+ * Traversal is refused outright rather than normalised away, because a caller that needs ".." to reach its
+ * map is doing something this proc should not be helping with.
+ */
+/proc/is_whitelisted_map_directory(directory)
+	if(!directory || findtext(directory, ".."))
+		return FALSE
+
+	var/normalised = trim_trailing_slashes(directory)
+	for(var/allowed in MAP_DIRECTORY_WHITELIST)
+		if(normalised == trim_trailing_slashes(allowed))
+			return TRUE
+
+	var/persistence_root = trim_trailing_slashes(MAP_PERSISTENT_DIRECTORY)
+	if(findtext(normalised, "[persistence_root]/") == 1)
+		return TRUE
+
+	// Campaign checkpoints are named at runtime too, one directory per generation and chapter.
+	var/campaign_root = trim_trailing_slashes(CAMPAIGN_STORAGE_ROOT)
+	return findtext(normalised, "[campaign_root]/") == 1
+// RIMSTATION EDIT ADDITION END
+
+/proc/load_map_config(filename = null, directory = null, error_if_missing = TRUE, persistence_save = FALSE)
 	var/datum/map_config/configuring_map = load_default_map_config()
 
 	if(filename) // If none is specified, then go to look for next_map.json, for map rotation purposes.
 
 		//Default to MAP_DIRECTORY_MAPS if no directory is passed
 		if(directory)
-			if(!(directory in MAP_DIRECTORY_WHITELIST))
+			// RIMSTATION EDIT START - ORG: !(directory in MAP_DIRECTORY_WHITELIST) && !CONFIG_GET(flag/persistent_save_enabled)
+			// The old check switched the whitelist off entirely whenever persistence was enabled, which is the
+			// configuration this repository ships. Persistence needs it because saves live in timestamped
+			// subdirectories that never match the whitelist exactly - so allow nesting instead of allowing
+			// everything.
+			if(!is_whitelisted_map_directory(directory))
 				log_world("map directory not in whitelist: [directory] for map [filename]")
 				return configuring_map
+			// RIMSTATION EDIT END
 		else
 			directory = MAP_DIRECTORY_MAPS
 
@@ -109,7 +154,7 @@
 		filename = PATH_TO_NEXT_MAP_JSON
 
 
-	if (!configuring_map.LoadConfig(filename, error_if_missing))
+	if (!configuring_map.LoadConfig(filename, error_if_missing, persistence_save))
 		qdel(configuring_map)
 		return load_default_map_config()
 	return configuring_map
@@ -117,7 +162,7 @@
 
 #define CHECK_EXISTS(X) if(!istext(json[X])) { log_world("[##X] missing from json!"); return; }
 
-/datum/map_config/proc/LoadConfig(filename, error_if_missing)
+/datum/map_config/proc/LoadConfig(filename, error_if_missing, persistence_save)
 	if(!fexists(filename))
 		if(error_if_missing)
 			log_world("map_config not found: [filename]")
@@ -179,17 +224,18 @@
 		return
 
 	traits = json["traits"]
-	// "traits": [{"Linkage": "Cross"}, {"Space Ruins": true}]
-	if (islist(traits))
-		// "Station" is set by default, but it's assumed if you're setting
-		// traits you want to customize which level is cross-linked
-		for (var/level in traits)
-			if (!(ZTRAIT_STATION in level))
-				level[ZTRAIT_STATION] = TRUE
-	// "traits": null or absent -> default
-	else if (!isnull(traits))
-		log_world("map_config traits is not a list!")
-		return
+	if(!persistence_save)
+		// "traits": [{"Linkage": "Cross"}, {"Space Ruins": true}]
+		if (islist(traits))
+			// "Station" is set by default, but it's assumed if you're setting
+			// traits you want to customize which level is cross-linked
+			for (var/level in traits)
+				if (!(ZTRAIT_STATION in level))
+					level[ZTRAIT_STATION] = TRUE
+		// "traits": null or absent -> default
+		else if (!isnull(traits))
+			log_world("map_config traits is not a list!")
+			return
 
 	var/temp = json["space_ruin_levels"]
 	if (isnum(temp))
@@ -252,6 +298,10 @@
 
 	if ("height_autosetup" in json)
 		height_autosetup = json["height_autosetup"]
+	else if(persistence_save)
+		// Persistence saves already serialize the exact trait list for every z-level,
+		// so re-deriving Up/Down links during load can corrupt custom multi-z layouts.
+		height_autosetup = FALSE
 
 	var/list/wilderness = json["wilderness"]
 	// If we got wilderness levels, fetch them from the config

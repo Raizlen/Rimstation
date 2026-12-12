@@ -23,13 +23,14 @@ SUBSYSTEM_DEF(minor_mapping)
 	return SS_INIT_NO_NEED
 #else
 	trigger_migration(CONFIG_GET(number/mice_roundstart))
-	place_satchels(satchel_amount = 2)
+	// RIMSTATION EDIT - persistent maps should not duplicate guaranteed contraband caches every round.
+	/*place_satchels(satchel_amount = 2)
 	var/weakpoint_spawns = 5
 	if(HAS_TRAIT(SSstation, STATION_TRAIT_SPAWN_WEAKPOINTS))
 		weakpoint_spawns = rand(6,12)
 
 	weakpoint_spawns += SSmapping.current_map.bonus_weakpoints //This will add 0 by default, or additional on large maps where it's included in the config.
-	place_weakpoints(weakpoint_spawns)
+	place_weakpoints(weakpoint_spawns)*/
 	return SS_INIT_SUCCESS
 #endif
 

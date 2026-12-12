@@ -24,6 +24,7 @@
 	#include "map_files\BoxStation\BoxStation.dmm"
 	#include "map_files\Ouroboros\Ouroboros.dmm"
 	// BUBBER EDIT ADDITION END
+	#include "map_files\rimstation_colony\rimstation_colony.dmm" // RIMSTATION EDIT ADDITION
 #endif
 #ifdef ALL_TEMPLATES
 	#include "templates.dm"
