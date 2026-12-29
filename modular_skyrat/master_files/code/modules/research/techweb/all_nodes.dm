@@ -78,6 +78,12 @@
 		/datum/design/welding_mask,
 		/datum/design/magboots,
 		/datum/design/board/flatpacker,
+		// RIMSTATION EDIT ADDITION START - solid fuel generators.
+		// Placed here rather than in modular_rimstation because this node's New() can only be defined once,
+		// and it already belongs to this file. A colony reaches them through its own tech graph instead.
+		/datum/design/board/firebox,
+		/datum/design/board/firebox/coal,
+		// RIMSTATION EDIT ADDITION END
 	)
 	return ..()
 

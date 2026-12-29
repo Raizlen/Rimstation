@@ -23,6 +23,7 @@
 	///The light mask for emissive effects while off (but still powered)
 	var/light_mask_off = FALSE
 
+/*
 /obj/machinery/atmospherics/components/get_save_vars()
 	. = ..()
 	if(!override_naming)
@@ -30,6 +31,7 @@
 		. -= NAMEOF(src, name)
 	. += NAMEOF(src, welded)
 	return .
+*/
 
 /obj/machinery/atmospherics/components/Initialize(mapload)
 	parents = new(device_type)
@@ -205,6 +207,7 @@
 			returned_air += airs[i]
 	return returned_air
 
+// Upstream now handles the missing-port case our edit used to guard, so this proc is theirs again.
 /obj/machinery/atmospherics/components/pipeline_expansion(datum/pipeline/reference)
 	if(!reference)
 		return ..()
@@ -217,11 +220,21 @@
 	reference.other_airs -= airs
 	return list()
 
+// RIMSTATION EDIT START:
 /obj/machinery/atmospherics/components/set_pipenet(datum/pipeline/reference, obj/machinery/atmospherics/target_component)
-	parents[nodes.Find(target_component)] = reference
+	// ORG: parents[nodes.Find(target_component)] = reference
+	var/node_index = nodes.Find(target_component)
+	if(!node_index)
+		return
+	parents[node_index] = reference
 
 /obj/machinery/atmospherics/components/return_pipenet(obj/machinery/atmospherics/target_component = nodes[1]) //returns parents[1] if called without argument
-	return parents[nodes.Find(target_component)]
+	// ORG: return parents[nodes.Find(target_component)]
+	var/node_index = nodes.Find(target_component)
+	if(!node_index)
+		return null
+	return parents[node_index]
+// RIMSTATION EDIT END
 
 /obj/machinery/atmospherics/components/replace_pipenet(datum/pipeline/Old, datum/pipeline/New)
 	parents[parents.Find(Old)] = New
@@ -403,7 +416,14 @@
 				continue
 			to_release.merge(air)
 			continue
-		var/datum/gas_mixture/parents_air = parents[i].air
+		var/datum/pipeline/parent_pipeline = parents[i]
+		if(!parent_pipeline?.air)
+			if(!to_release)
+				to_release = air
+				continue
+			to_release.merge(air)
+			continue
+		var/datum/gas_mixture/parents_air = parent_pipeline.air
 		parents_air.merge(air)
-	if(to_release)
+	if(to_release && local_turf)
 		local_turf.assume_air(to_release)

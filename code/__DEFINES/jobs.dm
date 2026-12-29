@@ -227,6 +227,8 @@
 // Silicon
 #define JOB_DISPLAY_ORDER_AI 1
 #define JOB_DISPLAY_ORDER_CYBORG 2
+/// RIMSTATION EDIT ADDITION - its own index, or job_display_order fails on it sharing the AI's.
+#define JOB_DISPLAY_ORDER_HUMAN_AI 3
 
 // No department
 #define JOB_DISPLAY_ORDER_ASSISTANT 1

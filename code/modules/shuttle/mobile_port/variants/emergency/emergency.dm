@@ -219,6 +219,8 @@
 				//move each escape pod (or applicable spaceship) to its corresponding transit dock
 				for(var/A in SSshuttle.mobile_docking_ports)
 					var/obj/docking_port/mobile/M = A
+					if(istype(M, /obj/docking_port/mobile/custom))
+						continue
 					M.on_emergency_launch()
 
 				//now move the actual emergency shuttle to its transit dock
@@ -244,7 +246,8 @@
 				INVOKE_ASYNC(SSticker, TYPE_PROC_REF(/datum/controller/subsystem/ticker, poll_hearts))
 				bolt_all_doors() // BUBBER EDIT ADDITION - Shuttle doors bolt/sounds
 				// INVOKE_ASYNC(SSvote, TYPE_PROC_REF(/datum/controller/subsystem/vote, initiate_vote), /datum/vote/map_vote, vote_initiator_name = "Map Rotation", forced = TRUE) // BUBBER EDIT CHANGE - Offset Map Vote
-				SSsecurity_level.offset_map_vote()
+				//if(CONFIG_GET(flag/maprotation))
+				//	SSsecurity_level.offset_map_vote()
 
 				if(!is_reserved_level(z))
 					CRASH("Emergency shuttle did not move to transit z-level!")

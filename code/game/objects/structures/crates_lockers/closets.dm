@@ -75,7 +75,6 @@ GLOBAL_LIST_EMPTY(roundstart_station_closets)
 
 	var/is_maploaded = FALSE
 
-	var/contents_initialized = FALSE
 	/// is this closet locked by an exclusive id, i.e. your own personal locker
 	var/datum/weakref/id_card = null
 	/// should we prevent further access change
@@ -108,6 +107,7 @@ GLOBAL_LIST_EMPTY(roundstart_station_closets)
 	fire = 70
 	acid = 60
 
+/*
 /obj/structure/closet/get_save_vars()
 	. = ..()
 	. += NAMEOF(src, welded)
@@ -115,6 +115,7 @@ GLOBAL_LIST_EMPTY(roundstart_station_closets)
 	. += NAMEOF(src, locked)
 	. += NAMEOF(src, anchorable)
 	return .
+*/
 
 /obj/structure/closet/Initialize(mapload)
 	. = ..()
@@ -505,8 +506,8 @@ GLOBAL_LIST_EMPTY(roundstart_station_closets)
 	return TRUE
 
 /obj/structure/closet/dump_contents()
-	if (!contents_initialized)
-		contents_initialized = TRUE
+	if (!(obj_flags & CONTENTS_INITIALIZED))
+		obj_flags |= CONTENTS_INITIALIZED
 		PopulateContents()
 		SEND_SIGNAL(src, COMSIG_CLOSET_CONTENTS_INITIALIZED)
 

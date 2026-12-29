@@ -13,6 +13,7 @@
 	w_class = WEIGHT_CLASS_HUGE
 
 	var/obj/item/gun/energy/minigun/gun
+	var/gun_type = /obj/item/gun/energy/minigun
 	var/obj/item/stock_parts/power_store/cell/minigun/battery
 	var/armed = FALSE //whether the gun is attached, FALSE is attached, TRUE is the gun is wielded.
 	var/overheat = 0
@@ -21,7 +22,7 @@
 
 /obj/item/minigunpack/Initialize(mapload)
 	. = ..()
-	gun = new(src)
+	gun = new gun_type(src)
 	battery = new(src)
 	START_PROCESSING(SSobj, src)
 	AddElement(/datum/element/drag_pickup)
@@ -72,7 +73,7 @@
 
 /obj/item/minigunpack/proc/attach_gun(mob/user)
 	if(!gun)
-		gun = new(src)
+		gun = new gun_type(src)
 	gun.forceMove(src)
 	armed = FALSE
 	if(user)
@@ -111,6 +112,10 @@
 
 /obj/item/gun/energy/minigun/Destroy()
 	if(!QDELETED(ammo_pack))
+		// A holstered gun is also in the pack's contents. Don't let its
+		// /atom/movable/Destroy() try to delete this gun a second time.
+		if(loc == ammo_pack)
+			moveToNullspace()
 		qdel(ammo_pack)
 	ammo_pack = null
 	return ..()
@@ -120,6 +125,8 @@
 
 /obj/item/gun/energy/minigun/dropped(mob/user)
 	SHOULD_CALL_PARENT(FALSE)
+	if(shiptest_controls)
+		..() // Clear the held gun's actions and hand swap handler before holstering.
 	if(ammo_pack)
 		ammo_pack.attach_gun(user)
 	else
